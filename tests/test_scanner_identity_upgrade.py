@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.core import State
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import entity_registry as er, restore_state
 from homeassistant.helpers.storage import Store
 from pytest_homeassistant_custom_component.common import MockConfigEntry, mock_restore_cache
 
@@ -131,6 +131,21 @@ async def test_no_store_exact_range_source_evidence_retains_real_entity_ids_and_
     assert_retained(upgrade)
     assert upgrade.manager._identities[SOURCE] == {"unique_id": OLD, "entity_id_address": OLD}
     assert upgrade.manager._identity_dirty is True
+
+
+async def test_scanner_identity_uses_indexed_restore_state_api(upgrade, monkeypatch):
+    stored = {
+        entity.entity_id: SimpleNamespace(
+            state=State(entity.entity_id, "2.5", {"area_scanner_mac": SOURCE.upper()})
+        )
+        for entity in upgrade.entities.values()
+    }
+    restore_data = SimpleNamespace(async_get_stored_state=stored.get)
+    monkeypatch.setattr(restore_state, "async_get", lambda hass: restore_data)
+
+    await upgrade.manager.async_load()
+
+    assert_retained(upgrade)
 
 
 @pytest.mark.parametrize("evidence", ["none", "wrong_source", "cross_entry", "ambiguous"])
