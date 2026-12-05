@@ -29,8 +29,8 @@ _REAL_LOAD = Store._async_load
 
 
 def real_store(hass, tmp_path, key="bermuda.durable-test"):
+    hass.config.config_dir = str(tmp_path)
     store = DurableToolkitStore(hass, 1, key)
-    store.path = str(tmp_path / ".storage" / key)
     store._async_write_data = MethodType(_REAL_WRITE, store)
     store._async_load = MethodType(_REAL_LOAD, store)
     return store
@@ -115,7 +115,20 @@ async def test_actual_store_save_is_atomic_and_cleans_inherited_pending_listener
     assert store._data is None
     assert store._delay_handle is None
     assert store._unsub_final_write_listener is None
-    assert store.key in store._manager._invalidated
+    cache_manager = store._io._manager if hasattr(store, "_io") else store._manager
+    assert store.key in cache_manager._invalidated
+
+
+async def test_current_store_io_invalidates_cache_without_a_store_manager(durable_store, monkeypatch):
+    store = durable_store
+    invalidate = MagicMock()
+    monkeypatch.setattr(store, "_io", SimpleNamespace(async_invalidate_cache=invalidate), raising=False)
+    monkeypatch.delattr(store, "_manager", raising=False)
+    persist = AsyncMock()
+    monkeypatch.setattr(store, "_async_write_data", persist)
+    await store.async_save({"receiver_saved": True})
+    invalidate.assert_called_once_with()
+    persist.assert_awaited_once()
 
 
 @pytest.mark.parametrize("error", [WriteError("private write detail"), SerializationError("private JSON detail")])
